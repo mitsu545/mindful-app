@@ -3,11 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>マインドフルネス</title>
+<title>瞑想と日記</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="favicon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="マインドフルネス">
+<meta name="apple-mobile-web-app-title" content="瞑想と日記">
+<!-- 日記画面の文字（ネットがないときはiPhone標準の文字で表示される） -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
 <style>
   :root {
     --bg: #f4f1ea;
@@ -158,6 +160,49 @@
   #save-status.error { color: var(--danger); }
   #save-status.ok { color: var(--accent); }
   #home-error-banner { color: var(--danger); font-size: 0.85rem; margin-top: 8px; }
+
+  /* 下の切りかえタブ（ホームと日記の画面だけで表示） */
+  #tab-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; gap: 8px; padding: 6px 24px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid #dcd7cb; }
+  #tab-bar[hidden] { display: none; }
+  .tab-btn { flex: 1; min-height: 56px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: transparent; color: #5f6357; font-size: 0.75rem; font-weight: 500; border-radius: 0; box-shadow: none; }
+  .tab-btn[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+  #screen-home { padding-bottom: 110px; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* 日記（今夜のひとりラジオ日記） */
+  .radio-screen { background: #f3ebdd; color: #2a211b; font-family: "Zen Kaku Gothic New", -apple-system, "Hiragino Sans", sans-serif; text-align: left; align-items: stretch; justify-content: flex-start; gap: 16px; padding: 28px 20px 120px; }
+  .radio-screen > * { width: 100%; max-width: 420px; align-self: center; }
+  .radio-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .radio-head h1 { margin: 0; font-size: 1.5rem; font-weight: 900; }
+  .radio-date { flex: none; font-size: 0.875rem; font-weight: 700; color: #6a5d52; }
+  .radio-panel { background: #2a211b; color: #f3ebdd; border-radius: 28px; padding: 22px 22px 26px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .on-air { align-self: flex-start; font-size: 0.75rem; font-weight: 900; letter-spacing: 0.18em; color: #8c7f73; border: 2px solid #5a4e44; border-radius: 6px; padding: 3px 8px; }
+  .on-air.live { color: #fff; background: #c2481a; border-color: #c2481a; }
+  .radio-time { font-size: 4.5rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .radio-talk-btn { width: 100%; min-height: 72px; border-radius: 999px; background: #c2481a; font-size: 1.375rem; font-weight: 900; display: flex; align-items: center; justify-content: center; gap: 12px; box-shadow: none; }
+  .radio-label { display: block; font-size: 0.95rem; font-weight: 900; margin-bottom: 10px; }
+  .cond-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cond-btn { min-width: 0; min-height: 60px; padding: 0 4px; border: 2px solid #d8cbb8; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-size: 1rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: none; }
+  .cond-btn .cond-emoji { font-size: 1.5rem; }
+  .cond-btn[aria-pressed="true"] { background: #c2481a; border-color: #c2481a; color: #fff; font-weight: 900; }
+  .short-row { display: flex; gap: 8px; }
+  .short-row input { flex: 1; min-width: 0; height: 54px; padding: 0 16px; border: 2px solid #d8cbb8; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-family: inherit; font-size: 16px; }
+  .short-row button { flex: none; min-height: 54px; padding: 0 20px; border-radius: 16px; background: #2a211b; color: #f3ebdd; font-size: 1rem; font-weight: 900; box-shadow: none; }
+  #diary-status { min-height: 1.4em; font-size: 0.85rem; color: #6a5d52; }
+  #diary-status.error { color: var(--danger); }
+  #diary-retry-btn { align-self: flex-start; width: auto; }
+
+  /* 2分フリートーク */
+  .talk-screen { gap: 14px; padding: 20px 20px 24px; }
+  .talk-head { display: flex; align-items: center; justify-content: space-between; }
+  .talk-back { min-width: 0; min-height: 44px; padding: 0 4px; background: transparent; color: #c2481a; font-size: 1rem; font-weight: 500; box-shadow: none; }
+  .talk-save { min-height: 44px; padding: 0 20px; border-radius: 999px; background: #c2481a; font-size: 1rem; box-shadow: none; }
+  .talk-timer { display: flex; align-items: center; gap: 10px; background: #2a211b; color: #f3ebdd; border-radius: 18px; padding: 12px 16px; }
+  .talk-timer .on-air { align-self: center; }
+  #talk-msg { flex: 1; font-size: 0.85rem; }
+  .talk-time { font-size: 2rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .talk-hint { font-size: 0.875rem; color: #6a5d52; }
+  #talk-text { width: 100%; min-height: 40vh; padding: 14px 16px; border: 2px solid #2a211b; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-family: inherit; font-size: 16px; line-height: 1.7; resize: none; }
 </style>
 </head>
 <body>
@@ -278,6 +323,65 @@
   <button id="restart-btn">ホームに戻る</button>
 </section>
 
+<section id="screen-diary" class="screen radio-screen">
+  <div class="radio-head">
+    <h1>今夜のひとりラジオ日記</h1>
+    <span class="radio-date" id="diary-date"></span>
+  </div>
+  <div class="radio-panel">
+    <span class="on-air">ON AIR</span>
+    <span class="radio-time">2:00</span>
+    <button class="radio-talk-btn" id="go-talk-btn">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
+      話しはじめる
+    </button>
+  </div>
+  <div>
+    <span class="radio-label">きょうの体調</span>
+    <div class="cond-row">
+      <button class="cond-btn" data-condition="3" aria-pressed="false"><span class="cond-emoji">😀</span>いい</button>
+      <button class="cond-btn" data-condition="2" aria-pressed="false"><span class="cond-emoji">😐</span>ふつう</button>
+      <button class="cond-btn" data-condition="1" aria-pressed="false"><span class="cond-emoji">🤒</span>わるい</button>
+    </div>
+  </div>
+  <div>
+    <label class="radio-label" for="short-text">ひとことだけ</label>
+    <div class="short-row">
+      <input id="short-text" type="text" enterkeyhint="done">
+      <button id="short-save-btn">残す</button>
+    </div>
+  </div>
+  <div id="diary-status"></div>
+  <button class="secondary" id="diary-retry-btn" hidden>再送する</button>
+</section>
+
+<section id="screen-talk" class="screen radio-screen talk-screen">
+  <div class="talk-head">
+    <button class="talk-back" id="talk-back-btn">‹ もどる</button>
+    <strong>2分フリートーク</strong>
+    <button class="talk-save" id="talk-save-btn">保存</button>
+  </div>
+  <div class="talk-timer">
+    <span class="on-air" id="talk-on-air">ON AIR</span>
+    <span id="talk-msg"></span>
+    <span class="talk-time" id="talk-time">2:00</span>
+  </div>
+  <div class="talk-hint">キーボードのマイクを押して話すと、文字になります</div>
+  <label for="talk-text" class="visually-hidden">フリートークの本文</label>
+  <textarea id="talk-text"></textarea>
+</section>
+
+<nav id="tab-bar" aria-label="画面の切りかえ">
+  <button class="tab-btn" data-screen="screen-home" aria-pressed="true">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19c0-8 6-14 15-14 0 9-6 15-14 15"/><path d="M5 19l8-8"/></svg>
+    マインドフルネス
+  </button>
+  <button class="tab-btn" data-screen="screen-diary" aria-pressed="false">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+    日記
+  </button>
+</nav>
+
 <script>
 (function () {
   var state = {
@@ -323,11 +427,19 @@
   document.addEventListener("touchend", unlockAudio, { once: true });
   document.addEventListener("click", unlockAudio, { once: true });
 
+  // 下のタブを出す画面（瞑想中・フリートーク中などは隠す）
+  var TAB_SCREENS = ["screen-home", "screen-diary"];
+  var tabBar = document.getElementById("tab-bar");
+
   function showScreen(id) {
     document.querySelectorAll(".screen").forEach(function (el) {
       el.classList.remove("active");
     });
     document.getElementById(id).classList.add("active");
+    tabBar.hidden = TAB_SCREENS.indexOf(id) === -1;
+    tabBar.querySelectorAll(".tab-btn").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.dataset.screen === id ? "true" : "false");
+    });
   }
 
   function resetSessionState() {
@@ -455,12 +567,11 @@
   }
 
   // --- 画面: 時間選択 ---
-  var DURATIONS = [1, 3, 5, 8, 10];
+  var DURATIONS = [5, 10]; // 毎回どちらかを選ぶ（最初から選ばれている時間はなし）
   var durationButtonsEl = document.getElementById("duration-buttons");
   DURATIONS.forEach(function (min) {
     var btn = document.createElement("button");
     btn.textContent = min + "分";
-    if (min === 3) btn.style.outline = "3px solid var(--accent-dark)";
     btn.addEventListener("click", function () {
       state.durationMin = min;
       state.sessionId = makeSessionId();
@@ -650,6 +761,156 @@
   retryBtn.addEventListener("click", saveSession);
 
   document.getElementById("restart-btn").addEventListener("click", goHome);
+
+  // --- 下のタブ ---
+  tabBar.querySelectorAll(".tab-btn").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.screen === "screen-home") goHome(); else openDiary();
+    });
+  });
+
+  // --- 日記 ---
+  // 統合タブは「1日1行」。その日付になる diary_date は、夜中0〜4時の入力を前の日にする
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function diaryDay(now) {
+    var d = new Date(now.getTime());
+    if (d.getHours() < 4) d.setDate(d.getDate() - 1);
+    return d;
+  }
+  function ymd(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function mss(sec) { return Math.floor(sec / 60) + ":" + pad2(sec % 60); }
+  var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
+
+  function openDiary() {
+    var d = diaryDay(new Date());
+    document.getElementById("diary-date").textContent = (d.getMonth() + 1) + "." + d.getDate() + " " + WEEK[d.getDay()];
+    showScreen("screen-diary");
+  }
+
+  // 日記タブの1行分。列：timestamp | diary_date | condition | input_method | text
+  // 1回の保存＝1行。1日1行にまとめるのは統合係（-sleep-app）の仕事
+  function buildDiaryPayload(fields) {
+    var now = new Date();
+    return {
+      secret: gasSecret(),
+      diary: {
+        timestamp: now.toISOString(),
+        diary_date: ymd(diaryDay(now)),
+        condition: fields.condition || "",       // 3=😀 2=😐 1=🤒 空欄=入力なし
+        input_method: fields.input_method || "", // talk / short / 空欄=体調だけ
+        text: fields.text || ""
+      }
+    };
+  }
+
+  // GASの「日記」タブに1行足す。失敗した分は残しておき、「再送する」で送り直す
+  var pendingDiary = [];
+  var diaryStatusEl = document.getElementById("diary-status");
+  var diaryRetryBtn = document.getElementById("diary-retry-btn");
+
+  function showDiaryStatus(cls, text) {
+    var now = new Date();
+    diaryStatusEl.className = cls;
+    diaryStatusEl.textContent = (cls === "ok" ? pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + " " : "") + text;
+    diaryRetryBtn.hidden = pendingDiary.length === 0;
+  }
+
+  function sendDiary(payload, okText) {
+    if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
+      pendingDiary.push(payload);
+      showDiaryStatus("error", "合言葉が未設定のため保存できませんでした");
+      return;
+    }
+    showDiaryStatus("", "保存中…");
+    fetch(window.APP_CONFIG.gasUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || "不明なエラー");
+        showDiaryStatus("ok", okText);
+      })
+      .catch(function (err) {
+        pendingDiary.push(payload);
+        showDiaryStatus("error", "保存に失敗しました（" + (err instanceof TypeError ? "通信エラー" : err.message) + "）");
+      });
+  }
+
+  diaryRetryBtn.addEventListener("click", function () {
+    var list = pendingDiary;
+    pendingDiary = [];
+    list.forEach(function (p) { sendDiary(p, "再送しました"); });
+  });
+
+  // 体調：タップした瞬間に記録
+  var CONDITION_LABEL = { 3: "いい", 2: "ふつう", 1: "わるい" };
+  var condButtons = document.querySelectorAll(".cond-btn");
+  condButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var value = Number(btn.dataset.condition);
+      condButtons.forEach(function (b) { b.setAttribute("aria-pressed", b === btn ? "true" : "false"); });
+      sendDiary(buildDiaryPayload({ condition: value }), "体調「" + CONDITION_LABEL[value] + "」を記録しました");
+    });
+  });
+
+  // ひとことだけ
+  var shortInput = document.getElementById("short-text");
+  document.getElementById("short-save-btn").addEventListener("click", function () {
+    var text = shortInput.value.trim();
+    if (!text) { shortInput.focus(); return; }
+    sendDiary(buildDiaryPayload({ input_method: "short", text: text }), "ひとことを記録しました");
+    shortInput.value = "";
+    shortInput.blur();
+  });
+
+  // 2分フリートーク：2分は目安。0になっても入力は止めない
+  var TALK_SEC = 120;
+  var talkTimerId = null;
+  var talkText = document.getElementById("talk-text");
+  var talkTimeEl = document.getElementById("talk-time");
+  var talkMsgEl = document.getElementById("talk-msg");
+  var talkOnAir = document.getElementById("talk-on-air");
+
+  function stopTalkTimer() {
+    if (talkTimerId) { clearInterval(talkTimerId); talkTimerId = null; }
+    talkOnAir.classList.remove("live");
+  }
+
+  document.getElementById("go-talk-btn").addEventListener("click", function () {
+    var remaining = TALK_SEC;
+    talkText.value = "";
+    talkTimeEl.textContent = mss(remaining);
+    talkMsgEl.textContent = "";
+    talkOnAir.classList.add("live");
+    showScreen("screen-talk");
+    talkText.focus(); // タップの直後なのでキーボードが開く想定（⚠️iPhone実機は未検証）
+    talkTimerId = setInterval(function () {
+      remaining--;
+      talkTimeEl.textContent = mss(Math.max(remaining, 0));
+      if (remaining <= 0) {
+        stopTalkTimer();
+        talkMsgEl.textContent = "2分たちました。続けてOK";
+      }
+    }, 1000);
+  });
+
+  document.getElementById("talk-back-btn").addEventListener("click", function () {
+    if (talkText.value.trim() && !confirm("話した内容は保存されません。もどりますか？")) return;
+    stopTalkTimer();
+    openDiary();
+  });
+
+  document.getElementById("talk-save-btn").addEventListener("click", function () {
+    var text = talkText.value.trim();
+    if (!text) { talkText.focus(); return; }
+    stopTalkTimer();
+    var payload = buildDiaryPayload({ input_method: "talk", text: text });
+    talkText.value = "";
+    openDiary();
+    sendDiary(payload, "フリートークを記録しました");
+  });
 
   refreshTodayCount();
 })();
