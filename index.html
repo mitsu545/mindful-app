@@ -189,6 +189,8 @@
   .short-row input { flex: 1; min-width: 0; height: 54px; padding: 0 16px; border: 2px solid #d8cbb8; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-family: inherit; font-size: 16px; }
   .short-row button { flex: none; min-height: 54px; padding: 0 20px; border-radius: 16px; background: #2a211b; color: #f3ebdd; font-size: 1rem; font-weight: 900; box-shadow: none; }
   #diary-status { min-height: 1.4em; font-size: 0.85rem; color: #6a5d52; }
+  #diary-status.error { color: var(--danger); }
+  #diary-retry-btn { align-self: flex-start; width: auto; }
 
   /* 2分フリートーク */
   .talk-screen { gap: 14px; padding: 20px 20px 24px; }
@@ -350,6 +352,7 @@
     </div>
   </div>
   <div id="diary-status"></div>
+  <button class="secondary" id="diary-retry-btn" hidden>再送する</button>
 </section>
 
 <section id="screen-talk" class="screen radio-screen talk-screen">
@@ -766,7 +769,7 @@
     });
   });
 
-  // --- 日記（段階1：画面だけ。保存はまだしない） ---
+  // --- 日記 ---
   // 統合タブは「1日1行」。その日付になる diary_date は、夜中0〜4時の入力を前の日にする
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function diaryDay(now) {
@@ -800,16 +803,46 @@
     };
   }
 
-  // 段階1では送らない。段階2でここをGASへの送信に置きかえる
-  function sendDiary(payload) {
-    console.log("日記（未送信）", payload.diary);
+  // GASの「日記」タブに1行足す。失敗した分は残しておき、「再送する」で送り直す
+  var pendingDiary = [];
+  var diaryStatusEl = document.getElementById("diary-status");
+  var diaryRetryBtn = document.getElementById("diary-retry-btn");
+
+  function showDiaryStatus(cls, text) {
+    var now = new Date();
+    diaryStatusEl.className = cls;
+    diaryStatusEl.textContent = (cls === "ok" ? pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + " " : "") + text;
+    diaryRetryBtn.hidden = pendingDiary.length === 0;
   }
 
-  var diaryStatusEl = document.getElementById("diary-status");
-  function showDiaryStatus(text) {
-    var now = new Date();
-    diaryStatusEl.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + " " + text + "（試作のため、まだ保存されません）";
+  function sendDiary(payload, okText) {
+    if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
+      pendingDiary.push(payload);
+      showDiaryStatus("error", "合言葉が未設定のため保存できませんでした");
+      return;
+    }
+    showDiaryStatus("", "保存中…");
+    fetch(window.APP_CONFIG.gasUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || "不明なエラー");
+        showDiaryStatus("ok", okText);
+      })
+      .catch(function (err) {
+        pendingDiary.push(payload);
+        showDiaryStatus("error", "保存に失敗しました（" + (err instanceof TypeError ? "通信エラー" : err.message) + "）");
+      });
   }
+
+  diaryRetryBtn.addEventListener("click", function () {
+    var list = pendingDiary;
+    pendingDiary = [];
+    list.forEach(function (p) { sendDiary(p, "再送しました"); });
+  });
 
   // 体調：タップした瞬間に記録
   var CONDITION_LABEL = { 3: "いい", 2: "ふつう", 1: "わるい" };
@@ -818,8 +851,7 @@
     btn.addEventListener("click", function () {
       var value = Number(btn.dataset.condition);
       condButtons.forEach(function (b) { b.setAttribute("aria-pressed", b === btn ? "true" : "false"); });
-      sendDiary(buildDiaryPayload({ condition: value }));
-      showDiaryStatus("体調「" + CONDITION_LABEL[value] + "」を記録しました");
+      sendDiary(buildDiaryPayload({ condition: value }), "体調「" + CONDITION_LABEL[value] + "」を記録しました");
     });
   });
 
@@ -828,10 +860,9 @@
   document.getElementById("short-save-btn").addEventListener("click", function () {
     var text = shortInput.value.trim();
     if (!text) { shortInput.focus(); return; }
-    sendDiary(buildDiaryPayload({ input_method: "short", text: text }));
+    sendDiary(buildDiaryPayload({ input_method: "short", text: text }), "ひとことを記録しました");
     shortInput.value = "";
     shortInput.blur();
-    showDiaryStatus("ひとことを記録しました");
   });
 
   // 2分フリートーク：2分は目安。0になっても入力は止めない
@@ -875,10 +906,10 @@
     var text = talkText.value.trim();
     if (!text) { talkText.focus(); return; }
     stopTalkTimer();
-    sendDiary(buildDiaryPayload({ input_method: "talk", text: text }));
+    var payload = buildDiaryPayload({ input_method: "talk", text: text });
     talkText.value = "";
     openDiary();
-    showDiaryStatus("フリートークを記録しました");
+    sendDiary(payload, "フリートークを記録しました");
   });
 
   refreshTodayCount();

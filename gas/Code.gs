@@ -5,6 +5,11 @@
 
 var SHEET_NAME = "記録";
 
+// 日記は「日記」タブに保存する（記録タブとは別）。1回の保存＝1行。1日1行にまとめるのは統合係（-sleep-app）
+// 列：timestamp | diary_date | condition | input_method | text
+var DIARY_SHEET_NAME = "日記";
+var DIARY_HEADERS = ["timestamp", "diary_date", "condition", "input_method", "text"];
+
 function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
@@ -12,6 +17,11 @@ function doPost(e) {
     var secret = PropertiesService.getScriptProperties().getProperty("SECRET");
     if (!secret || data.secret !== secret) {
       return jsonResponse({ ok: false, error: "合言葉が違います" });
+    }
+
+    if (data.diary) {
+      appendDiaryRow(getDiarySheet(), data.diary);
+      return jsonResponse({ ok: true });
     }
 
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
@@ -101,6 +111,32 @@ function appendRow(sheet, row) {
     row.label_fuan === undefined ? "" : row.label_fuan,
     row.label_keikaku === undefined ? "" : row.label_keikaku,
     ""
+  ]);
+}
+
+// 日記タブがなければ見出しつきで作る。diary_date と text は文字のまま保存する（日付に変わらないように）
+function getDiarySheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(DIARY_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(DIARY_SHEET_NAME);
+    sheet.appendRow(DIARY_HEADERS);
+    sheet.getRange("B:B").setNumberFormat("@");
+    sheet.getRange("E:E").setNumberFormat("@");
+  }
+  return sheet;
+}
+
+function appendDiaryRow(sheet, d) {
+  var text = d.text || "";
+  // 「=」などで始まる文章が数式として動かないよう、先頭に ' を付ける（スプシ上では表示されない）
+  if (/^[=+\-@]/.test(text)) text = "'" + text;
+  sheet.appendRow([
+    d.timestamp || "",
+    d.diary_date || "",
+    d.condition === undefined || d.condition === null ? "" : d.condition,
+    d.input_method || "",
+    text
   ]);
 }
 
