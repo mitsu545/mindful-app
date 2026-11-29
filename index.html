@@ -167,6 +167,15 @@
   .tab-btn { flex: 1; min-height: 56px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: transparent; color: #5f6357; font-size: 0.75rem; font-weight: 500; border-radius: 0; box-shadow: none; }
   .tab-btn[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
   #screen-home { padding-bottom: 110px; }
+
+  /* 継続（連続日数） */
+  #screen-streak { padding-bottom: 110px; }
+  .streak-cards { width: 100%; max-width: 360px; display: grid; gap: 14px; }
+  .streak-card { background: var(--surface); border-radius: var(--radius-md); padding: 20px 22px; display: flex; align-items: center; justify-content: space-between; }
+  .streak-label { font-size: 1.1rem; font-weight: 700; }
+  .streak-num { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent-dark); }
+  .streak-num small { font-size: 1rem; font-weight: 600; margin-left: 4px; color: var(--text-muted); }
+  #streak-status { margin-top: 20px; font-size: 0.85rem; color: var(--text-muted); min-height: 1.4em; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
   /* 日記（今夜のひとりラジオ日記） */
@@ -372,6 +381,22 @@
   <textarea id="talk-text"></textarea>
 </section>
 
+<section id="screen-streak" class="screen">
+  <div class="home-title">🌱 継続</div>
+  <div class="home-sub">今日まだでも、昨日まで続いていれば数字は消えません</div>
+  <div class="streak-cards">
+    <div class="streak-card">
+      <span class="streak-label">🧘 瞑想</span>
+      <span class="streak-num"><span id="streak-meditation">—</span><small>日連続</small></span>
+    </div>
+    <div class="streak-card">
+      <span class="streak-label">📻 日記</span>
+      <span class="streak-num"><span id="streak-diary">—</span><small>日連続</small></span>
+    </div>
+  </div>
+  <div id="streak-status"></div>
+</section>
+
 <nav id="tab-bar" aria-label="画面の切りかえ">
   <button class="tab-btn" data-screen="screen-home" aria-pressed="true">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19c0-8 6-14 15-14 0 9-6 15-14 15"/><path d="M5 19l8-8"/></svg>
@@ -380,6 +405,10 @@
   <button class="tab-btn" data-screen="screen-diary" aria-pressed="false">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
     日記
+  </button>
+  <button class="tab-btn" data-screen="screen-streak" aria-pressed="false">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M9 15l2 2 4-4"/></svg>
+    継続
   </button>
 </nav>
 
@@ -429,7 +458,7 @@
   document.addEventListener("click", unlockAudio, { once: true });
 
   // 下のタブを出す画面（瞑想中・フリートーク中などは隠す）
-  var TAB_SCREENS = ["screen-home", "screen-diary"];
+  var TAB_SCREENS = ["screen-home", "screen-diary", "screen-streak"];
   var tabBar = document.getElementById("tab-bar");
 
   function showScreen(id) {
@@ -484,6 +513,13 @@
   });
 
   var todayCountEl = document.getElementById("today-count");
+  // 継続タブの連続日数（「今日の記録件数」と同じ問い合わせで受け取る）
+  function showStreak(streak) {
+    var ok = streak && typeof streak.meditation === "number" && typeof streak.diary === "number";
+    document.getElementById("streak-meditation").textContent = ok ? streak.meditation : "—";
+    document.getElementById("streak-diary").textContent = ok ? streak.diary : "—";
+    document.getElementById("streak-status").textContent = ok ? "" : "GAS を新しいバージョンにすると表示されます";
+  }
   function refreshTodayCount() {
     if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
       todayCountEl.textContent = "";
@@ -496,6 +532,7 @@
       .then(function (data) {
         if (data.ok) {
           todayCountEl.innerHTML = "今日の記録：<strong>" + data.todayCount + "件</strong>";
+          showStreak(data.streak);
         } else if (data.error === "合言葉が違います") {
           // 間違った合言葉を保存したままにしない。消して入れ直してもらう
           window.APP_CONFIG.clear();
@@ -766,7 +803,9 @@
   // --- 下のタブ ---
   tabBar.querySelectorAll(".tab-btn").forEach(function (b) {
     b.addEventListener("click", function () {
-      if (b.dataset.screen === "screen-home") goHome(); else openDiary();
+      if (b.dataset.screen === "screen-home") goHome();
+      else if (b.dataset.screen === "screen-streak") { showScreen("screen-streak"); refreshTodayCount(); }
+      else openDiary();
     });
   });
 
