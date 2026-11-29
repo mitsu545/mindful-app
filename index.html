@@ -175,6 +175,8 @@
   .streak-label { font-size: 1.1rem; font-weight: 700; }
   .streak-num { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent-dark); }
   .streak-num small { font-size: 1rem; font-weight: 600; margin-left: 4px; color: var(--text-muted); }
+  .streak-right { display: flex; flex-direction: column; align-items: flex-end; }
+  .streak-total { font-size: 0.95rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
   #streak-status { margin-top: 20px; font-size: 0.85rem; color: var(--text-muted); min-height: 1.4em; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
@@ -387,11 +389,17 @@
   <div class="streak-cards">
     <div class="streak-card">
       <span class="streak-label">🧘 瞑想</span>
-      <span class="streak-num"><span id="streak-meditation">—</span><small>日連続</small></span>
+      <span class="streak-right">
+        <span class="streak-num"><span id="streak-meditation">—</span><small>日連続</small></span>
+        <span class="streak-total">累計 <span id="total-meditation">—</span>日</span>
+      </span>
     </div>
     <div class="streak-card">
       <span class="streak-label">📻 日記</span>
-      <span class="streak-num"><span id="streak-diary">—</span><small>日連続</small></span>
+      <span class="streak-right">
+        <span class="streak-num"><span id="streak-diary">—</span><small>日連続</small></span>
+        <span class="streak-total">累計 <span id="total-diary">—</span>日</span>
+      </span>
     </div>
   </div>
   <div id="streak-status"></div>
@@ -513,12 +521,15 @@
   });
 
   var todayCountEl = document.getElementById("today-count");
-  // 継続タブの連続日数（「今日の記録件数」と同じ問い合わせで受け取る）
-  function showStreak(streak) {
-    var ok = streak && typeof streak.meditation === "number" && typeof streak.diary === "number";
-    document.getElementById("streak-meditation").textContent = ok ? streak.meditation : "—";
-    document.getElementById("streak-diary").textContent = ok ? streak.diary : "—";
-    document.getElementById("streak-status").textContent = ok ? "" : "GAS を新しいバージョンにすると表示されます";
+  // 継続タブの連続日数・累計日数（「今日の記録件数」と同じ問い合わせで受け取る）
+  function showStreak(streak, total) {
+    var has = function (o) { return o && typeof o.meditation === "number" && typeof o.diary === "number"; };
+    var okS = has(streak), okT = has(total);
+    document.getElementById("streak-meditation").textContent = okS ? streak.meditation : "—";
+    document.getElementById("streak-diary").textContent = okS ? streak.diary : "—";
+    document.getElementById("total-meditation").textContent = okT ? total.meditation : "—";
+    document.getElementById("total-diary").textContent = okT ? total.diary : "—";
+    document.getElementById("streak-status").textContent = okS && okT ? "" : "GAS を新しいバージョンにすると表示されます";
   }
   function refreshTodayCount() {
     if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
@@ -532,7 +543,7 @@
       .then(function (data) {
         if (data.ok) {
           todayCountEl.innerHTML = "今日の記録：<strong>" + data.todayCount + "件</strong>";
-          showStreak(data.streak);
+          showStreak(data.streak, data.total);
         } else if (data.error === "合言葉が違います") {
           // 間違った合言葉を保存したままにしない。消して入れ直してもらう
           window.APP_CONFIG.clear();

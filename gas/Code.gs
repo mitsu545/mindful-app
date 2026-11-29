@@ -79,10 +79,14 @@ function doGet(e) {
       return jsonResponse({ ok: false, error: "シート「" + SHEET_NAME + "」が見つかりません" });
     }
 
+    var med = meditationDates(sheet);
+    var dia = diaryDates();
     return jsonResponse({
       ok: true,
       todayCount: countTodayRows(sheet),
-      streak: { meditation: streakDays(meditationDates(sheet)), diary: streakDays(diaryDates()) }
+      streak: { meditation: streakDays(med), diary: streakDays(dia) },
+      // 累計：これまでにやった日数（1日に何回やっても1日）
+      total: { meditation: Object.keys(med).length, diary: Object.keys(dia).length }
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
