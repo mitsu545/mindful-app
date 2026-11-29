@@ -66,7 +66,7 @@ function doPost(e) {
   }
 }
 
-// ホーム画面の「今日の記録件数」用
+// ホーム画面の「今日の記録件数」と、継続タブの「連続日数」用
 function doGet(e) {
   try {
     var secret = PropertiesService.getScriptProperties().getProperty("SECRET");
@@ -79,10 +79,60 @@ function doGet(e) {
       return jsonResponse({ ok: false, error: "シート「" + SHEET_NAME + "」が見つかりません" });
     }
 
-    return jsonResponse({ ok: true, todayCount: countTodayRows(sheet) });
+    return jsonResponse({
+      ok: true,
+      todayCount: countTodayRows(sheet),
+      streak: { meditation: streakDays(meditationDates(sheet)), diary: streakDays(diaryDates()) }
+    });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
   }
+}
+
+// 瞑想した日（pre か post の記録がある日。日本時間）の一覧 { "2026-11-29": true, ... }
+function meditationDates(sheet) {
+  var values = sheet.getDataRange().getValues();
+  var tz = Session.getScriptTimeZone();
+  var days = {};
+  for (var i = 1; i < values.length; i++) {
+    var type = String(values[i][1]).trim();
+    if (type !== "pre" && type !== "post") continue;
+    var raw = values[i][0];
+    var d = raw instanceof Date ? raw : new Date(raw);
+    if (!raw || isNaN(d.getTime())) continue;
+    days[Utilities.formatDate(d, tz, "yyyy-MM-dd")] = true;
+  }
+  return days;
+}
+
+// 日記の本文を書いた日（diary_date）の一覧。体調だけの行は数えない。日記タブがまだ無ければ空
+function diaryDates() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(DIARY_SHEET_NAME);
+  var days = {};
+  if (!sheet || sheet.getLastRow() < 2) return days;
+  var tz = Session.getScriptTimeZone();
+  var values = sheet.getDataRange().getValues();
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][4]).trim() === "") continue; // E列 text
+    var raw = values[i][1]; // B列 diary_date（文字。日付に変わっていても読む）
+    var key = raw instanceof Date ? Utilities.formatDate(raw, tz, "yyyy-MM-dd") : String(raw).trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key)) days[key] = true;
+  }
+  return days;
+}
+
+// 何日続いているか。今日まだでも昨日まで続いていれば、その日数（今日やると +1）
+function streakDays(days) {
+  var tz = Session.getScriptTimeZone();
+  var DAY = 24 * 60 * 60 * 1000;
+  var t = new Date().getTime();
+  if (!days[Utilities.formatDate(new Date(t), tz, "yyyy-MM-dd")]) t -= DAY;
+  var n = 0;
+  while (days[Utilities.formatDate(new Date(t), tz, "yyyy-MM-dd")]) {
+    n++;
+    t -= DAY;
+  }
+  return n;
 }
 
 function countTodayRows(sheet) {
