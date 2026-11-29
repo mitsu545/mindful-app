@@ -193,16 +193,19 @@
   #diary-retry-btn { align-self: flex-start; width: auto; }
 
   /* 2分フリートーク */
-  .talk-screen { gap: 14px; padding: 20px 20px 24px; }
-  .talk-head { display: flex; align-items: center; justify-content: space-between; }
+  /* 画面の高さを「キーボードを除いた見えている部分」に合わせ、画面全体がずれないようにする（高さと位置は JS の fitTalk で入れる） */
+  .talk-screen { gap: 10px; padding: max(12px, env(safe-area-inset-top)) 16px 12px; }
+  .talk-screen.active { position: fixed; top: 0; left: 0; right: 0; height: 100vh; min-height: 0; overflow: hidden; }
+  .talk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .talk-back { min-width: 0; min-height: 44px; padding: 0 4px; background: transparent; color: #c2481a; font-size: 1rem; font-weight: 500; box-shadow: none; }
   .talk-save { min-height: 44px; padding: 0 20px; border-radius: 999px; background: #c2481a; font-size: 1rem; box-shadow: none; }
-  .talk-timer { display: flex; align-items: center; gap: 10px; background: #2a211b; color: #f3ebdd; border-radius: 18px; padding: 12px 16px; }
+  .talk-timer { display: flex; align-items: center; gap: 8px; background: #2a211b; color: #f3ebdd; border-radius: 999px; padding: 6px 14px 6px 8px; }
   .talk-timer .on-air { align-self: center; }
-  #talk-msg { flex: 1; font-size: 0.85rem; }
-  .talk-time { font-size: 2rem; font-weight: 900; font-variant-numeric: tabular-nums; }
-  .talk-hint { font-size: 0.875rem; color: #6a5d52; }
-  #talk-text { width: 100%; min-height: 40vh; padding: 14px 16px; border: 2px solid #2a211b; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-family: inherit; font-size: 16px; line-height: 1.7; resize: none; }
+  .talk-time { font-size: 1.5rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+  #talk-msg { font-size: 0.875rem; color: #6a5d52; }
+  #talk-msg:empty { display: none; }
+  /* 本文は残りの高さいっぱい。文字が増えたら欄の中だけが流れる */
+  #talk-text { flex: 1; min-height: 0; width: 100%; padding: 14px 16px; border: 2px solid #2a211b; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-family: inherit; font-size: 16px; line-height: 1.7; resize: none; }
 </style>
 </head>
 <body>
@@ -358,15 +361,13 @@
 <section id="screen-talk" class="screen radio-screen talk-screen">
   <div class="talk-head">
     <button class="talk-back" id="talk-back-btn">‹ もどる</button>
-    <strong>2分フリートーク</strong>
+    <div class="talk-timer" aria-label="2分フリートークの残り時間">
+      <span class="on-air" id="talk-on-air">ON AIR</span>
+      <span class="talk-time" id="talk-time">2:00</span>
+    </div>
     <button class="talk-save" id="talk-save-btn">保存</button>
   </div>
-  <div class="talk-timer">
-    <span class="on-air" id="talk-on-air">ON AIR</span>
-    <span id="talk-msg"></span>
-    <span class="talk-time" id="talk-time">2:00</span>
-  </div>
-  <div class="talk-hint">キーボードのマイクを押して話すと、文字になります</div>
+  <div id="talk-msg"></div>
   <label for="talk-text" class="visually-hidden">フリートークの本文</label>
   <textarea id="talk-text"></textarea>
 </section>
@@ -872,6 +873,24 @@
   var talkTimeEl = document.getElementById("talk-time");
   var talkMsgEl = document.getElementById("talk-msg");
   var talkOnAir = document.getElementById("talk-on-air");
+  var talkScreen = document.getElementById("screen-talk");
+  var TALK_HINT = "キーボードのマイクを押して話すと、文字になります";
+
+  // キーボードが出ても、見えている部分にぴったり合わせる（iPhone が画面をずらしても追いかける）
+  function fitTalk() {
+    var vv = window.visualViewport;
+    talkScreen.style.height = (vv ? vv.height : window.innerHeight) + "px";
+    talkScreen.style.top = (vv ? vv.offsetTop : 0) + "px";
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", fitTalk);
+    window.visualViewport.addEventListener("scroll", fitTalk);
+  }
+
+  // 話しはじめたら説明文を隠して、本文の欄を広くする
+  talkText.addEventListener("input", function () {
+    if (talkMsgEl.textContent === TALK_HINT) talkMsgEl.textContent = "";
+  });
 
   function stopTalkTimer() {
     if (talkTimerId) { clearInterval(talkTimerId); talkTimerId = null; }
@@ -882,9 +901,10 @@
     var remaining = TALK_SEC;
     talkText.value = "";
     talkTimeEl.textContent = mss(remaining);
-    talkMsgEl.textContent = "";
+    talkMsgEl.textContent = TALK_HINT;
     talkOnAir.classList.add("live");
     showScreen("screen-talk");
+    fitTalk();
     talkText.focus(); // タップの直後なのでキーボードが開く想定（⚠️iPhone実機は未検証）
     talkTimerId = setInterval(function () {
       remaining--;
