@@ -197,6 +197,10 @@
   .short-row { display: flex; gap: 8px; }
   .short-row input { flex: 1; min-width: 0; height: 54px; padding: 0 16px; border: 2px solid #d8cbb8; border-radius: 16px; background: #fbf6ee; color: #2a211b; font-family: inherit; font-size: 16px; }
   .short-row button { flex: none; min-height: 54px; padding: 0 20px; border-radius: 16px; background: #2a211b; color: #f3ebdd; font-size: 1rem; font-weight: 900; box-shadow: none; }
+  /* 日記の日付（きょう／きのう／おととい） */
+  .day-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .day-btn { min-width: 0; min-height: 44px; padding: 0 4px; border: 2px solid #d8cbb8; border-radius: 999px; background: #fbf6ee; color: #2a211b; font-size: 0.95rem; font-weight: 700; box-shadow: none; }
+  .day-btn[aria-pressed="true"] { background: #2a211b; border-color: #2a211b; color: #f3ebdd; font-weight: 900; }
   #diary-status { min-height: 1.4em; font-size: 0.85rem; color: #6a5d52; }
   #diary-status.error { color: var(--danger); }
   #diary-retry-btn { align-self: flex-start; width: auto; }
@@ -340,6 +344,11 @@
     <h1>今夜のひとりラジオ日記</h1>
     <span class="radio-date" id="diary-date"></span>
   </div>
+  <div class="day-row" aria-label="日記の日付">
+    <button class="day-btn" data-offset="0" aria-pressed="true">きょう</button>
+    <button class="day-btn" data-offset="1" aria-pressed="false">きのう</button>
+    <button class="day-btn" data-offset="2" aria-pressed="false">おととい</button>
+  </div>
   <div class="radio-panel">
     <span class="on-air">ON AIR</span>
     <span class="radio-time">2:00</span>
@@ -349,7 +358,7 @@
     </button>
   </div>
   <div>
-    <span class="radio-label">きょうの体調</span>
+    <span class="radio-label" id="cond-label">きょうの体調</span>
     <div class="cond-row">
       <button class="cond-btn" data-condition="3" aria-pressed="false"><span class="cond-emoji">😀</span>いい</button>
       <button class="cond-btn" data-condition="2" aria-pressed="false"><span class="cond-emoji">😐</span>ふつう</button>
@@ -805,7 +814,7 @@
     b.addEventListener("click", function () {
       if (b.dataset.screen === "screen-home") goHome();
       else if (b.dataset.screen === "screen-streak") { showScreen("screen-streak"); refreshTodayCount(); }
-      else openDiary();
+      else { diaryOffset = 0; openDiary(); } // タブから開いたら「きょう」に戻す
     });
   });
 
@@ -821,11 +830,34 @@
   function mss(sec) { return Math.floor(sec / 60) + ":" + pad2(sec % 60); }
   var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 
+  // つけ忘れ用：何日前の日記か（0=きょう 1=きのう 2=おととい）
+  var diaryOffset = 0;
+  var DAY_NAMES = ["きょう", "きのう", "おととい"];
+  var dayButtons = document.querySelectorAll(".day-btn");
+  function selectedDiaryDay(now) {
+    var d = diaryDay(now);
+    d.setDate(d.getDate() - diaryOffset);
+    return d;
+  }
+
   function openDiary() {
-    var d = diaryDay(new Date());
+    var d = selectedDiaryDay(new Date());
     document.getElementById("diary-date").textContent = (d.getMonth() + 1) + "." + d.getDate() + " " + WEEK[d.getDay()];
+    document.getElementById("cond-label").textContent = DAY_NAMES[diaryOffset] + "の体調";
+    dayButtons.forEach(function (b) {
+      b.setAttribute("aria-pressed", Number(b.dataset.offset) === diaryOffset ? "true" : "false");
+    });
     showScreen("screen-diary");
   }
+
+  dayButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      diaryOffset = Number(b.dataset.offset);
+      // 体調の選択表示は別の日のものなので消す
+      condButtons.forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+      openDiary();
+    });
+  });
 
   // 日記タブの1行分。列：timestamp | diary_date | condition | input_method | text
   // 1回の保存＝1行。1日1行にまとめるのは統合係（-sleep-app）の仕事
@@ -835,7 +867,7 @@
       secret: gasSecret(),
       diary: {
         timestamp: now.toISOString(),
-        diary_date: ymd(diaryDay(now)),
+        diary_date: ymd(selectedDiaryDay(now)), // 選んだ日（timestamp は本当に保存した時刻のまま）
         condition: fields.condition || "",       // 3=😀 2=😐 1=🤒 空欄=入力なし
         input_method: fields.input_method || "", // talk / short / 空欄=体調だけ
         text: fields.text || ""
