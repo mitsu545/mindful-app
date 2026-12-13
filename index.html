@@ -200,6 +200,8 @@
   /* 日記の日付（きょう／きのう／おととい） */
   .day-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .day-btn { min-width: 0; min-height: 44px; padding: 0 4px; border: 2px solid #d8cbb8; border-radius: 999px; background: #fbf6ee; color: #2a211b; font-size: 0.95rem; font-weight: 700; box-shadow: none; }
+  #diary-done { margin-top: -6px; font-size: 0.85rem; font-weight: 700; color: #6a5d52; }
+  #diary-done:empty { display: none; }
   .day-btn[aria-pressed="true"] { background: #2a211b; border-color: #2a211b; color: #f3ebdd; font-weight: 900; }
   #diary-status { min-height: 1.4em; font-size: 0.85rem; color: #6a5d52; }
   #diary-status.error { color: var(--danger); }
@@ -349,6 +351,7 @@
     <button class="day-btn" data-offset="1" aria-pressed="false">きのう</button>
     <button class="day-btn" data-offset="2" aria-pressed="false">おととい</button>
   </div>
+  <div id="diary-done"></div>
   <div class="radio-panel">
     <span class="on-air">ON AIR</span>
     <span class="radio-time">2:00</span>
@@ -542,6 +545,8 @@
         if (data.ok) {
           todayCountEl.innerHTML = "今日の記録：<strong>" + data.todayCount + "件</strong>";
           showStreak(data.streak);
+          diaryRecord = data.diary || null; // 古い GAS だと無い → ✓ は出さない
+          renderDiaryDone();
         } else if (data.error === "合言葉が違います") {
           // 間違った合言葉を保存したままにしない。消して入れ直してもらう
           window.APP_CONFIG.clear();
@@ -814,7 +819,7 @@
     b.addEventListener("click", function () {
       if (b.dataset.screen === "screen-home") goHome();
       else if (b.dataset.screen === "screen-streak") { showScreen("screen-streak"); refreshTodayCount(); }
-      else { diaryOffset = 0; openDiary(); } // タブから開いたら「きょう」に戻す
+      else { diaryOffset = 0; openDiary(); refreshTodayCount(); } // タブから開いたら「きょう」に戻し、記録済みを読み直す
     });
   });
 
@@ -847,7 +852,26 @@
     dayButtons.forEach(function (b) {
       b.setAttribute("aria-pressed", Number(b.dataset.offset) === diaryOffset ? "true" : "false");
     });
+    renderDiaryDone();
     showScreen("screen-diary");
+  }
+
+  // 記録済みの表示。diaryRecord は GAS から受け取る { "2026-12-12": { condition: 3, text: true } }
+  var diaryRecord = null;
+  function renderDiaryDone() {
+    var doneEl = document.getElementById("diary-done");
+    if (!diaryRecord) { doneEl.textContent = ""; return; }
+    var now = new Date();
+    dayButtons.forEach(function (b) {
+      var off = Number(b.dataset.offset);
+      var d = diaryDay(now);
+      d.setDate(d.getDate() - off);
+      var r = diaryRecord[ymd(d)];
+      b.textContent = DAY_NAMES[off] + (r && (r.condition || r.text) ? " ✓" : "");
+    });
+    var r = diaryRecord[ymd(selectedDiaryDay(now))] || {};
+    doneEl.textContent = "体調：" + (r.condition ? "✓ " + CONDITION_LABEL[r.condition] : "まだ") +
+      "　／　日記：" + (r.text ? "✓ 記録済み" : "まだ");
   }
 
   dayButtons.forEach(function (b) {
@@ -903,6 +927,14 @@
       .then(function (data) {
         if (!data.ok) throw new Error(data.error || "不明なエラー");
         showDiaryStatus("ok", okText);
+        // 聞き直さなくても、すぐ ✓ を付ける
+        if (diaryRecord) {
+          var p = payload.diary;
+          var r = diaryRecord[p.diary_date] || (diaryRecord[p.diary_date] = { condition: "", text: false });
+          if (p.condition) r.condition = p.condition;
+          if (p.text) r.text = true;
+          renderDiaryDone();
+        }
       })
       .catch(function (err) {
         pendingDiary.push(payload);

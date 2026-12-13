@@ -82,7 +82,8 @@ function doGet(e) {
     return jsonResponse({
       ok: true,
       todayCount: countTodayRows(sheet),
-      streak: { meditation: streakDays(meditationDates(sheet)), diary: streakDays(diaryDates()) }
+      streak: { meditation: streakDays(meditationDates(sheet)), diary: streakDays(diaryDates()) },
+      diary: recentDiary()
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
@@ -119,6 +120,26 @@ function diaryDates() {
     if (/^\d{4}-\d{2}-\d{2}$/.test(key)) days[key] = true;
   }
   return days;
+}
+
+// 日記画面の「記録済み ✓」用。直近4日分（夜中0〜4時の前の日も入るよう1日多め）
+// { "2026-12-12": { condition: 3, text: true }, ... }  condition は空欄を飛ばした最後の値
+function recentDiary() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(DIARY_SHEET_NAME);
+  var out = {};
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  var tz = Session.getScriptTimeZone();
+  var from = Utilities.formatDate(new Date(new Date().getTime() - 3 * 24 * 60 * 60 * 1000), tz, "yyyy-MM-dd");
+  var values = sheet.getDataRange().getValues();
+  for (var i = 1; i < values.length; i++) {
+    var raw = values[i][1]; // B列 diary_date
+    var key = raw instanceof Date ? Utilities.formatDate(raw, tz, "yyyy-MM-dd") : String(raw).trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key < from) continue;
+    var day = out[key] || (out[key] = { condition: "", text: false });
+    if (String(values[i][2]).trim() !== "") day.condition = Number(values[i][2]); // C列 condition
+    if (String(values[i][4]).trim() !== "") day.text = true;                    // E列 text
+  }
+  return out;
 }
 
 // 何日続いているか。今日まだでも昨日まで続いていれば、その日数（今日やると +1）
