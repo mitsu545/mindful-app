@@ -899,24 +899,49 @@
     };
   }
 
-  // GASの「日記」タブに1行足す。失敗した分は残しておき、「再送する」で送り直す
-  var pendingDiary = [];
+  // GASの「日記」タブに1行足す。送れていない分はこの端末にも残し（合言葉は入れない）、「再送する」で送り直す
+  var DIARY_PENDING_KEY = "mindful_pending_diary";
+  var pendingDiary = loadPendingDiary(); // 送れたと確認できていない日記（送っている最中の分も含む）
+  var sendingDiary = {};                 // 送っている最中の分（timestamp で見分ける）
   var diaryStatusEl = document.getElementById("diary-status");
   var diaryRetryBtn = document.getElementById("diary-retry-btn");
+
+  function loadPendingDiary() {
+    try {
+      var list = JSON.parse(localStorage.getItem(DIARY_PENDING_KEY) || "[]");
+      return Array.isArray(list) ? list.filter(function (d) { return d && d.timestamp; }) : [];
+    } catch (e) { return []; }
+  }
+  function savePendingDiary() {
+    try { localStorage.setItem(DIARY_PENDING_KEY, JSON.stringify(pendingDiary)); } catch (e) {}
+  }
+  function failedDiary() {
+    return pendingDiary.filter(function (d) { return !sendingDiary[d.timestamp]; });
+  }
 
   function showDiaryStatus(cls, text) {
     var now = new Date();
     diaryStatusEl.className = cls;
     diaryStatusEl.textContent = (cls === "ok" ? pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + " " : "") + text;
-    diaryRetryBtn.hidden = pendingDiary.length === 0;
+    diaryRetryBtn.hidden = failedDiary().length === 0;
   }
 
   function sendDiary(payload, okText) {
+    var entry = payload.diary;
+    // 送る前に端末へ残す（送信中にアプリを閉じても消えないように）
+    if (!pendingDiary.some(function (d) { return d.timestamp === entry.timestamp; })) {
+      // 同じ日の体調を選び直したら、送れていない古い体調は捨てる（後から送ると古い値が勝つため）
+      if (entry.condition) {
+        pendingDiary = pendingDiary.filter(function (d) { return !(d.condition && !d.text && d.diary_date === entry.diary_date); });
+      }
+      pendingDiary.push(entry);
+      savePendingDiary();
+    }
     if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
-      pendingDiary.push(payload);
       showDiaryStatus("error", "合言葉が未設定のため保存できませんでした");
       return;
     }
+    sendingDiary[entry.timestamp] = true;
     showDiaryStatus("", "保存中…");
     fetch(window.APP_CONFIG.gasUrl, {
       method: "POST",
@@ -926,6 +951,9 @@
       .then(function (res) { return res.json(); })
       .then(function (data) {
         if (!data.ok) throw new Error(data.error || "不明なエラー");
+        delete sendingDiary[entry.timestamp];
+        pendingDiary = pendingDiary.filter(function (d) { return d.timestamp !== entry.timestamp; });
+        savePendingDiary();
         showDiaryStatus("ok", okText);
         // 聞き直さなくても、すぐ ✓ を付ける
         if (diaryRecord) {
@@ -937,16 +965,16 @@
         }
       })
       .catch(function (err) {
-        pendingDiary.push(payload);
+        delete sendingDiary[entry.timestamp];
         showDiaryStatus("error", "保存に失敗しました（" + (err instanceof TypeError ? "通信エラー" : err.message) + "）");
       });
   }
 
   diaryRetryBtn.addEventListener("click", function () {
-    var list = pendingDiary;
-    pendingDiary = [];
-    list.forEach(function (p) { sendDiary(p, "再送しました"); });
+    failedDiary().forEach(function (d) { sendDiary({ secret: gasSecret(), diary: d }, "再送しました"); });
   });
+  // 前に送れなかった分が残っていたら知らせる
+  if (pendingDiary.length) showDiaryStatus("error", "まだ送れていない日記が" + pendingDiary.length + "件あります");
 
   // 体調：タップした瞬間に記録
   var CONDITION_LABEL = { 3: "いい", 2: "ふつう", 1: "わるい" };
