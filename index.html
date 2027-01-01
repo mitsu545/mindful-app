@@ -1018,9 +1018,48 @@
     window.visualViewport.addEventListener("scroll", fitTalk);
   }
 
+  // 書きかけは端末に残す（iPhone がアプリを閉じても戻せるように）。保存か、確認して「もどる」で消す
+  var TALK_DRAFT_KEY = "mindful_talk_draft";
+  var TALK_DRAFT_NOTE = "保存していないフリートークがあります（「話しはじめる」で続きから）";
+  var talkDraftDate = ""; // 書きかけを書き始めたときの日記の日付
+
+  function loadTalkDraft() {
+    try {
+      var d = JSON.parse(localStorage.getItem(TALK_DRAFT_KEY) || "null");
+      return d && typeof d.text === "string" && d.text.trim() ? d : null;
+    } catch (e) { return null; }
+  }
+  function saveTalkDraft() {
+    if (!talkText.value.trim()) { clearTalkDraft(); return; }
+    try { localStorage.setItem(TALK_DRAFT_KEY, JSON.stringify({ date: talkDraftDate, text: talkText.value })); } catch (e) {}
+  }
+  function clearTalkDraft() {
+    try { localStorage.removeItem(TALK_DRAFT_KEY); } catch (e) {}
+    if (diaryStatusEl.textContent === TALK_DRAFT_NOTE) diaryStatusEl.textContent = "";
+  }
+  // 下書きを戻し、その日がまだ選べるなら日記の日付も合わせる。画面に出す説明を返す
+  function restoreTalkDraft(draft) {
+    talkText.value = draft.text;
+    talkDraftDate = draft.date;
+    var label = String(draft.date).slice(5).split("-").map(Number).join(".");
+    for (var off = 0; off < DAY_NAMES.length; off++) {
+      var d = diaryDay(new Date());
+      d.setDate(d.getDate() - off);
+      if (ymd(d) !== draft.date) continue;
+      if (off !== diaryOffset) {
+        diaryOffset = off;
+        condButtons.forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+      }
+      return "下書きを戻しました（" + label + " の日記になります）";
+    }
+    return label + " の下書きを戻しました（いま選んでいる日の日記になります）";
+  }
+  if (loadTalkDraft() && !pendingDiary.length) showDiaryStatus("", TALK_DRAFT_NOTE);
+
   // 話しはじめたら説明文を隠して、本文の欄を広くする
   talkText.addEventListener("input", function () {
     if (talkMsgEl.textContent === TALK_HINT) talkMsgEl.textContent = "";
+    saveTalkDraft();
   });
 
   function stopTalkTimer() {
@@ -1030,9 +1069,15 @@
 
   document.getElementById("go-talk-btn").addEventListener("click", function () {
     var remaining = TALK_SEC;
-    talkText.value = "";
+    var draft = loadTalkDraft();
     talkTimeEl.textContent = mss(remaining);
-    talkMsgEl.textContent = TALK_HINT;
+    if (draft) {
+      talkMsgEl.textContent = restoreTalkDraft(draft);
+    } else {
+      talkText.value = "";
+      talkDraftDate = ymd(selectedDiaryDay(new Date()));
+      talkMsgEl.textContent = TALK_HINT;
+    }
     talkOnAir.classList.add("live");
     showScreen("screen-talk");
     fitTalk();
@@ -1049,6 +1094,7 @@
 
   document.getElementById("talk-back-btn").addEventListener("click", function () {
     if (talkText.value.trim() && !confirm("話した内容は保存されません。もどりますか？")) return;
+    clearTalkDraft();
     stopTalkTimer();
     openDiary();
   });
@@ -1060,7 +1106,8 @@
     var payload = buildDiaryPayload({ input_method: "talk", text: text });
     talkText.value = "";
     openDiary();
-    sendDiary(payload, "フリートークを記録しました");
+    sendDiary(payload, "フリートークを記録しました"); // ここで未送信の控えに入る
+    clearTalkDraft();
   });
 
   refreshTodayCount();
