@@ -496,10 +496,7 @@
     state.labelFuan = 0;
     state.labelKeikaku = 0;
     state.remainingSec = 0;
-    if (state.timerId) {
-      clearInterval(state.timerId);
-      state.timerId = null;
-    }
+    stopTimer();
   }
 
   function makeSessionId() {
@@ -667,17 +664,56 @@
     updateRing();
     showScreen("screen-timer");
 
-    state.timerId = setInterval(function () {
-      state.remainingSec--;
-      document.getElementById("timer-display").textContent = formatTime(state.remainingSec);
-      updateRing();
-      if (state.remainingSec <= 0) {
-        clearInterval(state.timerId);
-        state.timerId = null;
-        endTimer();
-      }
-    }, 1000);
+    // 残り時間は「終わる時刻」から計算する（動きが止まった時間があってもずれない）
+    timerEndAt = Date.now() + state.totalSec * 1000;
+    state.timerId = setInterval(tickTimer, 250);
+    requestWakeLock();
   }
+
+  var timerEndAt = 0;
+  function tickTimer() {
+    if (!state.timerId) return;
+    var sec = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
+    if (sec === state.remainingSec) return;
+    state.remainingSec = sec;
+    document.getElementById("timer-display").textContent = formatTime(sec);
+    updateRing();
+    if (sec === 0) {
+      stopTimer();
+      endTimer();
+    }
+  }
+
+  function stopTimer() {
+    if (state.timerId) {
+      clearInterval(state.timerId);
+      state.timerId = null;
+    }
+    releaseWakeLock();
+  }
+
+  // 瞑想中は画面が自動で暗くならないようにする（対応していない端末では何もしない）
+  var wakeLock = null;
+  function requestWakeLock() {
+    if (!navigator.wakeLock || wakeLock) return;
+    navigator.wakeLock.request("screen").then(function (lock) {
+      if (!state.timerId || wakeLock) { lock.release(); return; }
+      wakeLock = lock;
+      lock.addEventListener("release", function () { if (wakeLock === lock) wakeLock = null; });
+    }).catch(function () {});
+  }
+  function releaseWakeLock() {
+    if (!wakeLock) return;
+    wakeLock.release().catch(function () {});
+    wakeLock = null;
+  }
+
+  // 別のアプリやロックから戻ったら、すぐ残り時間を合わせる
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible" || !state.timerId) return;
+    requestWakeLock(); // 画面が隠れると自動で解除されるので取り直す
+    tickTimer();
+  });
 
   function endTimer() {
     playEndSound();
