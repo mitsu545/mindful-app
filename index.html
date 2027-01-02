@@ -944,6 +944,27 @@
     });
   });
 
+  // 開いたまま日付が変わってから戻ったら、日付と ✓ を合わせ直す（書きかけの文字は触らない）
+  // 日記の日は朝4時、今日の件数と連続日数は0時で変わる
+  var shownDay = ymd(new Date());
+  var shownDiaryDay = ymd(diaryDay(new Date()));
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible") return;
+    var day = ymd(new Date());
+    var dDay = ymd(diaryDay(new Date()));
+    if (day === shownDay && dDay === shownDiaryDay) return;
+    if (dDay !== shownDiaryDay) {
+      // 前の日の体調の選択と「記録しました」は消す
+      condButtons.forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+      if (diaryStatusEl.className === "ok") diaryStatusEl.textContent = "";
+    }
+    shownDay = day;
+    shownDiaryDay = dDay;
+    if (document.getElementById("screen-diary").classList.contains("active")) openDiary();
+    else renderDiaryDone();
+    refreshTodayCount();
+  });
+
   // 日記タブの1行分。列：timestamp | diary_date | condition | input_method | text
   // 1回の保存＝1行。1日1行にまとめるのは統合係（-sleep-app）の仕事
   function buildDiaryPayload(fields) {
