@@ -268,7 +268,7 @@
   </div>
   <div class="today-count" id="today-count"></div>
   <div id="home-error-banner" hidden>
-    直前の記録が保存できませんでした
+    <span id="home-error-text"></span>
     <div style="margin-top:8px;"><button class="secondary" id="home-retry-btn">再送する</button></div>
   </div>
   <div class="tips-card">
@@ -441,9 +441,6 @@
     timerId: null
   };
 
-  // 気分だけ記録で送信に失敗した分。ホーム画面に戻ってから再送できるようにする
-  var pendingQuickPayload = null;
-
   // --- 終了音の準備（iOS Safariは「タップの直後」以外で音を鳴らすのをブロックするため、
   // アプリを開いて最初にどこかをタップした瞬間に音の再生を許可させておく） ---
   var audioCtx = null;
@@ -561,10 +558,77 @@
       });
   }
 
+  // --- 気分・瞑想の記録の送信 ---
+  // 送れたと確認できるまで、この端末にも残す（合言葉は入れない）。ホームの「再送する」で送り直す
+  var RECORD_PENDING_KEY = "mindful_pending_records";
+  var pendingRecords = loadPendingRecords(); // { id, data }（送っている最中の分も含む）
+  var sendingRecords = {};                   // 送っている最中の分（id で見分ける）
   var homeErrorBanner = document.getElementById("home-error-banner");
+
+  function loadPendingRecords() {
+    try {
+      var list = JSON.parse(localStorage.getItem(RECORD_PENDING_KEY) || "[]");
+      return Array.isArray(list) ? list.filter(function (r) { return r && r.id && r.data; }) : [];
+    } catch (e) { return []; }
+  }
+  function savePendingRecords() {
+    try { localStorage.setItem(RECORD_PENDING_KEY, JSON.stringify(pendingRecords)); } catch (e) {}
+  }
+  function removePendingRecord(id) {
+    pendingRecords = pendingRecords.filter(function (r) { return r.id !== id; });
+  }
+  function failedRecords() {
+    return pendingRecords.filter(function (r) { return !sendingRecords[r.id]; });
+  }
+  function renderPendingRecords() {
+    var n = failedRecords().length;
+    homeErrorBanner.hidden = n === 0;
+    document.getElementById("home-error-text").textContent = "まだ送れていない記録が" + n + "件あります";
+  }
+
+  // done には、成功なら ""、失敗なら理由を渡す
+  function sendRecord(id, data, done) {
+    if (sendingRecords[id]) return; // 同じ記録を二重に送らない
+    // 送る前に端末へ残す（送信中にアプリを閉じても消えないように）
+    removePendingRecord(id);
+    pendingRecords.push({ id: id, data: data });
+    savePendingRecords();
+    if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
+      renderPendingRecords();
+      return;
+    }
+    sendingRecords[id] = true;
+    renderPendingRecords();
+    var body = { secret: gasSecret() };
+    Object.keys(data).forEach(function (k) { body[k] = data[k]; });
+    // text/plain で送るとブラウザのCORSプリフライトを避けられる（GAS側でJSONとして読む）
+    fetch(window.APP_CONFIG.gasUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body)
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (res) {
+        delete sendingRecords[id];
+        if (res.ok) {
+          removePendingRecord(id);
+          savePendingRecords();
+        }
+        renderPendingRecords();
+        if (res.ok) refreshTodayCount();
+        if (done) done(res.ok ? "" : "：" + (res.error || "不明なエラー"));
+      })
+      .catch(function () {
+        delete sendingRecords[id];
+        renderPendingRecords();
+        if (done) done("（通信エラー）");
+      });
+  }
+
   document.getElementById("home-retry-btn").addEventListener("click", function () {
-    if (pendingQuickPayload) sendQuickPayload(pendingQuickPayload);
+    failedRecords().forEach(function (r) { sendRecord(r.id, r.data); });
   });
+  renderPendingRecords(); // 前に送れなかった分が残っていたら知らせる
 
   // --- 気分ボタン（絵文字＋色でスコアを表す） ---
   function buildScoreButtons(container, onSelect, extraClass) {
@@ -582,41 +646,11 @@
   }
 
   buildScoreButtons(document.getElementById("quick-score-buttons"), function (score) {
-    var payload = {
-      secret: gasSecret(),
-      quick: { timestamp: new Date().toISOString(), score: score }
-    };
+    var timestamp = new Date().toISOString();
     showScreen("screen-quick-done");
-    sendQuickPayload(payload);
+    sendRecord("q-" + timestamp, { quick: { timestamp: timestamp, score: score } });
     setTimeout(goHome, 1100);
   }, "score-btn");
-
-  function sendQuickPayload(payload) {
-    if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
-      pendingQuickPayload = payload;
-      return;
-    }
-    fetch(window.APP_CONFIG.gasUrl, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload)
-    })
-      .then(function (res) { return res.json(); })
-      .then(function (data) {
-        if (data.ok) {
-          pendingQuickPayload = null;
-          homeErrorBanner.hidden = true;
-          refreshTodayCount();
-        } else {
-          pendingQuickPayload = payload;
-          homeErrorBanner.hidden = false;
-        }
-      })
-      .catch(function () {
-        pendingQuickPayload = payload;
-        homeErrorBanner.hidden = false;
-      });
-  }
 
   // --- 画面: 時間選択 ---
   var DURATIONS = [5, 10]; // 毎回どちらかを選ぶ（最初から選ばれている時間はなし）
@@ -754,7 +788,6 @@
 
   function buildSessionPayload() {
     var payload = {
-      secret: gasSecret(),
       session_id: state.sessionId,
       duration_min: state.durationMin,
       label_kangae: state.labelKangae,
@@ -771,38 +804,30 @@
   }
 
   function saveSession() {
-    if (!window.APP_CONFIG || !window.APP_CONFIG.gasUrl) {
-      showSaveStatus("error", "GASの設定がまだのため保存されていません");
-      retryBtn.hidden = true;
-      return;
-    }
     if (state.preScore === null && state.postScore === null) {
       // 前後ともスキップした場合は送るデータがない
       return;
     }
 
-    showSaveStatus("", "保存中…");
+    var id = state.sessionId;
+    var hasConfig = window.APP_CONFIG && window.APP_CONFIG.gasUrl;
+    if (hasConfig) {
+      showSaveStatus("", "保存中…");
+    } else {
+      showSaveStatus("error", "GASの設定がまだのため送れません（この端末に残しました）");
+    }
     retryBtn.hidden = true;
 
-    // text/plain で送るとブラウザのCORSプリフライトを避けられる（GAS側でJSONとして読む）
-    fetch(window.APP_CONFIG.gasUrl, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(buildSessionPayload())
-    })
-      .then(function (res) { return res.json(); })
-      .then(function (data) {
-        if (data.ok) {
-          showSaveStatus("ok", "保存しました");
-        } else {
-          showSaveStatus("error", "保存に失敗しました：" + (data.error || "不明なエラー"));
-          retryBtn.hidden = false;
-        }
-      })
-      .catch(function () {
-        showSaveStatus("error", "保存に失敗しました（通信エラー）");
+    sendRecord(id, buildSessionPayload(), function (failure) {
+      if (id !== state.sessionId) return; // 次の瞑想を始めたあとは画面に出さない
+      if (!failure) {
+        showSaveStatus("ok", "保存しました");
+        retryBtn.hidden = true;
+      } else {
+        showSaveStatus("error", "保存に失敗しました" + failure);
         retryBtn.hidden = false;
-      });
+      }
+    });
   }
 
   function showSaveStatus(cls, text) {
