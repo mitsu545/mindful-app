@@ -815,6 +815,10 @@
         state.labelKangae + " / " + state.labelFuan + " / " + state.labelKeikaku +
       "</span></div>";
     showScreen("screen-result");
+    // 前の瞑想の「保存しました」や「再送する」を残さない
+    showSaveStatus("", state.preScore === null && state.postScore === null
+      ? "気分が前も後もスキップなので、今回の記録は保存していません" : "");
+    retryBtn.hidden = true;
     saveSession();
   }
 
@@ -867,6 +871,10 @@
   }
 
   function showSaveStatus(cls, text) {
+    // 気づいた回数は「後の気分」の行にだけ入る（gas/Code.gs）
+    if (cls === "ok" && state.postScore === null && state.labelKangae + state.labelFuan + state.labelKeikaku > 0) {
+      text += "（後の気分がスキップなので、気づいた回数は保存されていません）";
+    }
     saveStatusEl.className = cls;
     saveStatusEl.textContent = text;
   }
